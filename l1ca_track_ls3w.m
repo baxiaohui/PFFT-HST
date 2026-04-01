@@ -409,7 +409,7 @@ while loopcnt < Nms
                     Xl = partial_x1(idx_l);
                     Xr = partial_x1(idx_r);
 
-                    % 仅用于日志：较大一侧邻峰的幅度/索引
+                    % 较大一侧邻峰的幅度/索引
                     if abs(Xr) >= abs(Xl)
                         m2 = abs(Xr);
                         if idx_r <= partial_fft, n2 = idx_r - 1; else, n2 = - (2*partial_fft - idx_r) - 1; end
@@ -437,20 +437,26 @@ while loopcnt < Nms
                 freqtmp = 0;
                 if abs(best_n1) <= partial_fft/2
                     if best_m1 > thresh
-                        % ==== Quinn Q2 三点细化（紧邻两侧）====
-                        den = (abs(best_Xk)^2) + 1e-30;                 % 防除零
-                        a_plus  = real( best_Xr*conj(best_Xk) ) / den;  % 右侧相关
-                        a_minus = real( best_Xl*conj(best_Xk) ) / den;  % 左侧相关
+                        den = (abs(best_Xk)^2) + 1e-30;                  % 防除零
+                        a_plus  = real(best_Xr * conj(best_Xk)) / den;   % 右侧相关(k+1)
+                        a_minus = real(best_Xl * conj(best_Xk)) / den;   % 左侧相关(k-1)
                         eps_q = 1e-6;
-                        a_plus  = min(a_plus,  1 - eps_q);
-                        a_minus = min(a_minus, 1 - eps_q);
-                        d_plus  =  a_plus  / (1 - a_plus);
+                        a_plus  = max(min(a_plus,  1 - eps_q), -1 + eps_q);
+                        a_minus = max(min(a_minus, 1 - eps_q), -1 + eps_q);
+                        d_plus  = -a_plus  / (1 - a_plus);
                         d_minus =  a_minus / (1 - a_minus);
-                        tau = @(x) 0.25*log(3*x.^2 + 6*x + 1) - (sqrt(6)/24)*log( (x+1 - sqrt(2/3)) ./ (x+1 + sqrt(2/3)) );
-                        delta = 0.5*(d_plus - d_minus) + tau(d_plus.^2) - tau(d_minus.^2);  % Q2
+                        tau = @(x) 0.25 * log(3*x.^2 + 6*x + 1) ...
+                                 - (sqrt(6)/24) * log((x + 1 - sqrt(2/3)) ./ (x + 1 + sqrt(2/3)));
 
-                        binw   = 1000/cor_ms/fft_track_segnum;
-                        freqtmp = (best_n1 + delta) * binw;             % 频率估计(Hz)
+                        delta = 0.5 * (d_plus + d_minus) ...
+                              + tau(d_plus.^2) - tau(d_minus.^2);
+                        
+                        if ~isfinite(delta)
+                            delta = 0;
+                        end
+                        delta = max(min(real(delta), 0.5), -0.5);
+                        binw    = 1000 / cor_ms / fft_track_segnum;
+                        freqtmp = (best_n1 + delta) * binw;
 
                         dphi_carrier = dphi_carrier + (freqtmp + fdot_array(best_kk) * cor_ms/1000 * fft_track_segnum) / Fs;
                         continue_un_update_num = 0;
@@ -475,7 +481,7 @@ while loopcnt < Nms
                             peak_fdot_q2    = fdot_array(best_kk);
                             peak_amp_q2     = best_m1;
 
-                            % —— 三维谱图（总谱）——
+                            % —— 三维谱图 ——
                             [F, D] = meshgrid(freq_axis_Hz, doppler_axis);
                             figure('Color','w','Position',[80 80 880 560], 'Name','FFT spectrogram (full; after Doppler compensation)');
                             surf(F, D, Amp_rows, 'EdgeColor','none'); shading interp; hold on;
